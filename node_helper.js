@@ -163,6 +163,26 @@ function connectWebsocket(obj, identifier, connectionConfig, callback) {
 			self.connections[identifier].websocket = hassWs;
 			hassWs.on("state_changed", onStateChangedEvent.bind(self));
 			hassWs.on("ws_close", onWebsocketCloseEvent.bind(self));
+			// Ping the server periodically. A connection that drops without a close
+			// (e.g. over Wi-Fi) is otherwise never noticed, and updates silently stop.
+			// Terminating the socket fires the close handler, which reconnects.
+			const raw = hassWs.rawClient && hassWs.rawClient.ws;
+			if (raw && typeof raw.ping === "function") {
+				let alive = true;
+				raw.on("pong", () => { alive = true; });
+				const timer = setInterval(() => {
+					if (raw.readyState !== 1) { clearInterval(timer); return; }
+					if (!alive) {
+						self.logger.info(`No pong from Home Assistant for ${identifier}; reconnecting`);
+						clearInterval(timer);
+						raw.terminate();
+						return;
+					}
+					alive = false;
+					raw.ping();
+				}, 30000);
+				raw.on("close", () => clearInterval(timer));
+			}
 			callback(null, hassWs);
 		})
 		.catch((err) => {
