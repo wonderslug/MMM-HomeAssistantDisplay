@@ -36,7 +36,11 @@ function start() {
 
 function stop() {
 	for (const connection in this.connections) {
-		this.connections[connection].websocket.unsubscribeFromEvent("state_changed");
+		// homeassistant-ws has no unsubscribe; close the socket instead.
+		const ws = this.connections[connection].websocket;
+		if (ws && ws.rawClient && ws.rawClient.ws) {
+			ws.rawClient.ws.terminate();
+		}
 	}
 }
 
