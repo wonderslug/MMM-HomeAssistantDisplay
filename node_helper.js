@@ -36,7 +36,11 @@ function start() {
 
 function stop() {
 	for (const connection in this.connections) {
-		this.connections[connection].websocket.unsubscribeFromEvent("state_changed");
+		// homeassistant-ws has no unsubscribe; close the socket instead.
+		const ws = this.connections[connection].websocket;
+		if (ws && ws.rawClient && ws.rawClient.ws) {
+			ws.rawClient.ws.terminate();
+		}
 	}
 }
 
@@ -163,6 +167,26 @@ function connectWebsocket(obj, identifier, connectionConfig, callback) {
 			self.connections[identifier].websocket = hassWs;
 			hassWs.on("state_changed", onStateChangedEvent.bind(self));
 			hassWs.on("ws_close", onWebsocketCloseEvent.bind(self));
+			// Ping the server periodically. A connection that drops without a close
+			// (e.g. over Wi-Fi) is otherwise never noticed, and updates silently stop.
+			// Terminating the socket fires the close handler, which reconnects.
+			const raw = hassWs.rawClient && hassWs.rawClient.ws;
+			if (raw && typeof raw.ping === "function") {
+				let alive = true;
+				raw.on("pong", () => { alive = true; });
+				const timer = setInterval(() => {
+					if (raw.readyState !== 1) { clearInterval(timer); return; }
+					if (!alive) {
+						self.logger.info(`No pong from Home Assistant for ${identifier}; reconnecting`);
+						clearInterval(timer);
+						raw.terminate();
+						return;
+					}
+					alive = false;
+					raw.ping();
+				}, 30000);
+				raw.on("close", () => clearInterval(timer));
+			}
 			callback(null, hassWs);
 		})
 		.catch((err) => {
@@ -196,7 +220,15 @@ function onStateChangedEvent(event) {
 		this.logger.debug(`Got state change for ${event.data.entity_id}`);
 	}
 	for (const connection in this.connections) {
-		if (this.connections[connection].entities.includes(event.data.entity_id)) {
+		// A watched entry matches the entity_id, or "device_class:<class>" matches
+		// any entity whose old or new state has that device class.
+		const keys = [event.data.entity_id];
+		for (const st of [event.data.new_state, event.data.old_state]) {
+			if (st && st.attributes && st.attributes.device_class) {
+				keys.push("device_class:" + st.attributes.device_class);
+			}
+		}
+		if (this.connections[connection].entities.some((e) => keys.includes(e))) {
 			this.logger.debug(`Found listening connection (${connection}) for entity ${event.data.entity_id}`);
 			this.sendSocketNotification("CHANGED_STATE", {
 				identifier: connection,
