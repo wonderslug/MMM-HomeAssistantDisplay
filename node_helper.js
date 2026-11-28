@@ -216,7 +216,15 @@ function onStateChangedEvent(event) {
 		this.logger.debug(`Got state change for ${event.data.entity_id}`);
 	}
 	for (const connection in this.connections) {
-		if (this.connections[connection].entities.includes(event.data.entity_id)) {
+		// A watched entry matches the entity_id, or "device_class:<class>" matches
+		// any entity whose old or new state has that device class.
+		const keys = [event.data.entity_id];
+		for (const st of [event.data.new_state, event.data.old_state]) {
+			if (st && st.attributes && st.attributes.device_class) {
+				keys.push("device_class:" + st.attributes.device_class);
+			}
+		}
+		if (this.connections[connection].entities.some((e) => keys.includes(e))) {
 			this.logger.debug(`Found listening connection (${connection}) for entity ${event.data.entity_id}`);
 			this.sendSocketNotification("CHANGED_STATE", {
 				identifier: connection,
