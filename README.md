@@ -1,3 +1,6 @@
+>[!WARNING] 
+> I am no longer running Magic Mirror or maintaining this plugin. I am going to archive this repo.  I would recommend that you fork this repo and maintain your own of make it into something else if you want.
+
 # Home Assistant Display Magic Mirror Module
 ## MMM-HomeAssistantDisplay
 
